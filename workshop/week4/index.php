@@ -1,5 +1,4 @@
 
-
 <?php
 
 require __DIR__ . '/connect.php';
@@ -18,12 +17,93 @@ $courses = $courseStmt->fetchAll();
 
 // GET SEARCH AND FILTER VALUES
 $search = trim($_GET['search'] ?? '');
-
 $selectedCourse = $_GET['course'] ?? '';
 
 
-// BUILD RESOURCE QUERY
-$sql = '
+// VALIDATE COURSE FILTER
+if (
+    $selectedCourse !== '' &&
+    (!ctype_digit((string) $selectedCourse) || (int) $selectedCourse < 1)
+) {
+    $selectedCourse = '';
+}
+
+
+// PAGINATION SETTINGS
+$limit = 6;
+
+$page = filter_var(
+    $_GET['page'] ?? 1,
+    FILTER_VALIDATE_INT
+);
+
+if ($page === false || $page < 1) {
+    $page = 1;
+}
+
+
+// BUILD SEARCH AND FILTER CONDITIONS
+$where = ' WHERE 1 = 1 ';
+
+$params = [];
+
+
+// SEARCH BY TITLE, DESCRIPTION OR RESOURCE TYPE
+if ($search !== '') {
+
+    $where .= '
+        AND (
+            r.title LIKE :search1
+            OR r.description LIKE :search2
+            OR r.recource_type LIKE :search3
+        )
+    ';
+
+    $searchValue = '%' . $search . '%';
+
+    $params['search1'] = $searchValue;
+    $params['search2'] = $searchValue;
+    $params['search3'] = $searchValue;
+}
+
+
+// FILTER BY COURSE
+if ($selectedCourse !== '') {
+
+    $where .= ' AND r.course_id = :course';
+
+    $params['course'] = (int) $selectedCourse;
+}
+
+
+// COUNT TOTAL MATCHING RESOURCES
+$countSql = '
+    SELECT COUNT(*)
+    FROM wp_resources r
+    INNER JOIN wp_courses c
+        ON r.course_id = c.course_id
+' . $where;
+
+$countStmt = $pdo->prepare($countSql);
+$countStmt->execute($params);
+
+$totalResources = (int) $countStmt->fetchColumn();
+
+
+// CALCULATE TOTAL PAGES
+$totalPages = (int) ceil($totalResources / $limit);
+
+
+// CHECK VALID PAGE NUMBER
+if ($totalPages > 0 && $page > $totalPages) {
+    $page = $totalPages;
+}
+
+$offset = ($page - 1) * $limit;
+
+
+// GET RESOURCES FOR CURRENT PAGE
+$resourceSql = '
     SELECT
         r.resources_id,
         r.title,
@@ -35,49 +115,49 @@ $sql = '
     FROM wp_resources r
     INNER JOIN wp_courses c
         ON r.course_id = c.course_id
-    WHERE 1 = 1
+' . $where . '
+    ORDER BY r.resources_id DESC
+    LIMIT :limit OFFSET :offset
 ';
 
-$params = [];
+$resourceStmt = $pdo->prepare($resourceSql);
 
 
-// SEARCH BY TITLE, DESCRIPTION OR RESOURCE TYPE
-if ($search !== '') {
+// BIND SEARCH AND FILTER VALUES
+foreach ($params as $key => $value) {
 
-    $sql .= '
-        AND (
-            r.title LIKE :search
-            OR r.description LIKE :search
-            OR r.recource_type LIKE :search
-        )
-    ';
+    $type = $key === 'course'
+        ? PDO::PARAM_INT
+        : PDO::PARAM_STR;
 
-    $params['search'] = '%' . $search . '%';
+    $resourceStmt->bindValue(
+        ':' . $key,
+        $value,
+        $type
+    );
 }
 
 
-// FILTER BY COURSE
-if ($selectedCourse !== '') {
+// BIND PAGINATION VALUES
+$resourceStmt->bindValue(
+    ':limit',
+    $limit,
+    PDO::PARAM_INT
+);
 
-    $sql .= ' AND r.course_id = :course';
-
-    $params['course'] = $selectedCourse;
-}
-
-
-// SORT RESOURCES
-$sql .= ' ORDER BY r.resources_id DESC';
+$resourceStmt->bindValue(
+    ':offset',
+    $offset,
+    PDO::PARAM_INT
+);
 
 
 // EXECUTE QUERY
-$resourceStmt = $pdo->prepare($sql);
-
-$resourceStmt->execute($params);
+$resourceStmt->execute();
 
 $resources = $resourceStmt->fetchAll();
 
 ?>
-
 
 
 <!DOCTYPE html>
@@ -262,54 +342,66 @@ $resources = $resourceStmt->fetchAll();
                 </p>
 
             </div>
-            
-<!-- SEARCH AND FILTER FORM -->
-<form method="GET" action="index.php">
-
-    <p>
-        <label for="search">Search Resources:</label>
-
-        <input
-            type="text"
-            id="search"
-            name="search"
-            placeholder="Search by title, description or type..."
-            value="<?= htmlspecialchars($search) ?>">
-    </p>
-
-    <p>
-        <label for="course">Filter by Course:</label>
-
-        <select id="course" name="course">
-
-            <option value="">All Courses</option>
-
-            <?php foreach ($courses as $course): ?>
-
-                <option
-                    value="<?= (int) $course['course_id'] ?>"
-                    <?= (string) $selectedCourse === (string) $course['course_id'] ? 'selected' : '' ?>>
-
-                    <?= htmlspecialchars($course['title']) ?>
-
-                </option>
-
-            <?php endforeach; ?>
-
-        </select>
-    </p>
-
-    <button type="submit" class="button">
-        Search and Filter
-    </button>
-
-    <a href="index.php" class="button">
-        Clear
-    </a>
-
-</form>
 
 
+            <!-- SEARCH AND FILTER FORM -->
+            <form method="GET" action="index.php">
+
+                <p>
+
+                    <label for="search">
+                        Search Resources:
+                    </label>
+
+                    <input
+                        type="text"
+                        id="search"
+                        name="search"
+                        placeholder="Search by title, description or type..."
+                        value="<?= htmlspecialchars($search) ?>">
+
+                </p>
+
+
+                <p>
+
+                    <label for="course">
+                        Filter by Course:
+                    </label>
+
+                    <select id="course" name="course">
+
+                        <option value="">All Courses</option>
+
+                        <?php foreach ($courses as $course): ?>
+
+                            <option
+                                value="<?= (int) $course['course_id'] ?>"
+                                <?= (string) $selectedCourse === (string) $course['course_id'] ? 'selected' : '' ?>>
+
+                                <?= htmlspecialchars($course['title']) ?>
+
+                            </option>
+
+                        <?php endforeach; ?>
+
+                    </select>
+
+                </p>
+
+
+                <button type="submit" class="button">
+                    Search and Filter
+                </button>
+
+                <a href="index.php" class="button">
+                    Clear
+                </a>
+
+            </form>
+
+
+            <!-- RESOURCE CARDS -->
             <div class="resource-grid">
 
                 <?php if (empty($resources)): ?>
@@ -321,6 +413,7 @@ $resources = $resourceStmt->fetchAll();
                     <?php foreach ($resources as $row): ?>
 
                         <article class="resource-card">
+
 
                             <!-- DISPLAY UPLOADED IMAGE -->
                             <?php if (!empty($row['thumbnail_file'])): ?>
@@ -337,21 +430,27 @@ $resources = $resourceStmt->fetchAll();
                                 📚
                             </div>
 
+
                             <h3>
                                 <?= htmlspecialchars($row['title']) ?>
                             </h3>
+
 
                             <p>
                                 <?= htmlspecialchars($row['description'] ?? '') ?>
                             </p>
 
+
                             <p>
                                 <strong>Type:</strong>
+
                                 <?= htmlspecialchars($row['recource_type'] ?? '') ?>
                             </p>
 
+
                             <p>
                                 <strong>Course:</strong>
+
                                 <?= htmlspecialchars($row['CourseName']) ?>
                             </p>
 
@@ -382,6 +481,7 @@ $resources = $resourceStmt->fetchAll();
 
                             <?php endif; ?>
 
+
                         </article>
 
                     <?php endforeach; ?>
@@ -389,6 +489,80 @@ $resources = $resourceStmt->fetchAll();
                 <?php endif; ?>
 
             </div>
+
+
+            <!-- PAGINATION -->
+            <?php if ($totalPages > 1): ?>
+
+                <div class="pagination">
+
+
+                    <!-- PREVIOUS BUTTON -->
+                    <?php if ($page > 1): ?>
+
+                        <a href="?<?= htmlspecialchars(http_build_query([
+                            'search' => $search,
+                            'course' => $selectedCourse,
+                            'page' => $page - 1
+                        ])) ?>">
+
+                            Previous
+
+                        </a>
+
+                    <?php endif; ?>
+
+
+                    <!-- PAGE NUMBERS -->
+                    <?php for ($i = 1; $i <= $totalPages; $i++): ?>
+
+                        <a
+                            href="?<?= htmlspecialchars(http_build_query([
+                                'search' => $search,
+                                'course' => $selectedCourse,
+                                'page' => $i
+                            ])) ?>"
+                            class="<?= $page === $i ? 'active' : '' ?>">
+
+                            <?= $i ?>
+
+                        </a>
+
+                    <?php endfor; ?>
+
+
+                    <!-- NEXT BUTTON -->
+                    <?php if ($page < $totalPages): ?>
+
+                        <a href="?<?= htmlspecialchars(http_build_query([
+                            'search' => $search,
+                            'course' => $selectedCourse,
+                            'page' => $page + 1
+                        ])) ?>">
+
+                            Next
+
+                        </a>
+
+                    <?php endif; ?>
+
+
+                </div>
+
+            <?php endif; ?>
+
+
+            <!-- RESOURCE COUNT -->
+            <p style="text-align: center; margin-top: 20px;">
+
+                Showing
+                <?= count($resources) ?>
+                of
+                <?= $totalResources ?>
+                resources.
+
+            </p>
+
 
         </section>
 
@@ -536,7 +710,9 @@ $resources = $resourceStmt->fetchAll();
                             href="https://www.w3schools.com/"
                             target="_blank"
                             rel="noopener noreferrer">
+
                             W3Schools
+
                         </a>
                     </li>
 
@@ -545,7 +721,9 @@ $resources = $resourceStmt->fetchAll();
                             href="https://www.khanacademy.org/"
                             target="_blank"
                             rel="noopener noreferrer">
+
                             Khan Academy
+
                         </a>
                     </li>
 
@@ -554,7 +732,9 @@ $resources = $resourceStmt->fetchAll();
                             href="https://www.coursera.org/"
                             target="_blank"
                             rel="noopener noreferrer">
+
                             Coursera
+
                         </a>
                     </li>
 
