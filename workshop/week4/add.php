@@ -91,13 +91,29 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     $file = $_FILES['file'] ?? null;
 
 
-    // CHECK IF AN IMAGE WAS SELECTED
-    if ($file !== null && $file['error'] !== UPLOAD_ERR_NO_FILE) {
+    // CHECK IF IMAGE WAS SELECTED
+    if ($file === null) {
 
-        // CHECK UPLOAD ERROR
+        $errors[] = 'Image upload information was not received. Please try again.';
+
+    } elseif ($file['error'] !== UPLOAD_ERR_NO_FILE) {
+
+        // CHECK UPLOAD ERRORS
         if ($file['error'] !== UPLOAD_ERR_OK) {
 
-            $errors[] = 'The upload failed. Please try again.';
+            if ($file['error'] === UPLOAD_ERR_INI_SIZE ||
+                $file['error'] === UPLOAD_ERR_FORM_SIZE) {
+
+                $errors[] = 'The image is too large. Maximum size is 2 MB.';
+
+            } elseif ($file['error'] === UPLOAD_ERR_PARTIAL) {
+
+                $errors[] = 'The image was only partially uploaded. Please try again.';
+
+            } else {
+
+                $errors[] = 'The image upload failed. Error code: ' . $file['error'];
+            }
 
         }
 
@@ -128,16 +144,30 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     // SAVE IMAGE TO UPLOADS FOLDER
     if (!$errors && $mime !== null) {
 
-        $thumbnailFile = bin2hex(random_bytes(16)) . '.' . $allowed[$mime];
+        $uploadFolder = __DIR__ . '/uploads/';
 
-        $uploadedPath = __DIR__ . '/uploads/' . $thumbnailFile;
+        // CHECK IF UPLOADS FOLDER EXISTS
+        if (!is_dir($uploadFolder)) {
 
-        if (!move_uploaded_file($file['tmp_name'], $uploadedPath)) {
+            $errors[] = 'The uploads folder does not exist. Please create it.';
 
-            $errors[] = 'The image could not be saved.';
+        } elseif (!is_writable($uploadFolder)) {
 
-            $thumbnailFile = null;
-            $uploadedPath = null;
+            $errors[] = 'The uploads folder is not writable.';
+
+        } else {
+
+            $thumbnailFile = bin2hex(random_bytes(16)) . '.' . $allowed[$mime];
+
+            $uploadedPath = $uploadFolder . $thumbnailFile;
+
+            if (!move_uploaded_file($file['tmp_name'], $uploadedPath)) {
+
+                $errors[] = 'The image could not be saved. Check your uploads folder permissions.';
+
+                $thumbnailFile = null;
+                $uploadedPath = null;
+            }
         }
     }
 
@@ -178,12 +208,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
             error_log($e->getMessage());
 
-            $errors[] = 'The resource could not be saved. Please try again.';
+            $errors[] = 'The resource could not be saved. Please check your database column names.';
         }
     }
 }
 
 ?>
+
 
 <!DOCTYPE html>
 <html lang="en">

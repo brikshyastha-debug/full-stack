@@ -3,6 +3,7 @@
 
 require __DIR__ . '/connect.php';
 
+
 // GET ALL COURSES FROM DATABASE
 $courseStmt = $pdo->prepare(
     'SELECT course_id, title
@@ -14,7 +15,7 @@ $courseStmt->execute();
 $courses = $courseStmt->fetchAll();
 
 
-// GET ALL RESOURCES WITH THEIR COURSE NAMES
+// GET ALL RESOURCES WITH THEIR COURSE NAMES AND IMAGES
 $resourceStmt = $pdo->prepare(
     'SELECT
         r.resources_id,
@@ -22,6 +23,7 @@ $resourceStmt = $pdo->prepare(
         r.description,
         r.recource_type,
         r.resource_url,
+        r.thumbnail_file,
         c.title AS CourseName
      FROM wp_resources r
      INNER JOIN wp_courses c
@@ -34,17 +36,21 @@ $resources = $resourceStmt->fetchAll();
 
 ?>
 
+
 <!DOCTYPE html>
 <html lang="en">
 
 <head>
+
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
     <title>StudyNest - Learning Platform</title>
 
     <link rel="stylesheet" href="style.css">
+
 </head>
+
 
 <body>
 
@@ -226,6 +232,17 @@ $resources = $resourceStmt->fetchAll();
 
                         <article class="resource-card">
 
+                            <!-- DISPLAY UPLOADED IMAGE -->
+                            <?php if (!empty($row['thumbnail_file'])): ?>
+
+                                <img
+                                    src="uploads/<?= htmlspecialchars(basename($row['thumbnail_file'])) ?>"
+                                    alt="<?= htmlspecialchars($row['title']) ?>"
+                                    style="max-width: 200px; height: auto;">
+
+                            <?php endif; ?>
+
+
                             <div class="resource-icon">
                                 📚
                             </div>
@@ -247,13 +264,21 @@ $resources = $resourceStmt->fetchAll();
                                 <strong>Course:</strong>
                                 <?= htmlspecialchars($row['CourseName']) ?>
                             </p>
+
+
+                            <!-- EDIT RESOURCE -->
                             <a href="edit.php?id=<?= (int) $row['resources_id'] ?>">
                                 Edit
                             </a>
+
+
+                            <!-- DELETE RESOURCE -->
                             <a href="delete.php?id=<?= (int) $row['resources_id'] ?>">
                                 Delete
                             </a>
 
+
+                            <!-- VIEW RESOURCE LINK -->
                             <?php if (!empty($row['resource_url'])): ?>
 
                                 <a

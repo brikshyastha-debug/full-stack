@@ -34,10 +34,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'DELETE FROM wp_resources WHERE resources_id = :id'
         );
 
-        $del->execute(['id' => $id]);
+      $del->execute(['id' => $id]);
 
-        header('Location: index.php');
-        exit;
+// DELETE RESOURCE IMAGE FROM UPLOADS FOLDER
+if (!empty($resource['thumbnail_file'])) {
+
+    $path = __DIR__ . '/uploads/' .
+        basename($resource['thumbnail_file']);
+
+    if (is_file($path)) {
+        unlink($path);
+    }
+}
+
+// RETURN TO HOMEPAGE
+header('Location: index.php');
+exit;
 
     } catch (PDOException $e) {
         error_log($e->getMessage());
