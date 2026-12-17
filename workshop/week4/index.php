@@ -1,4 +1,5 @@
 
+
 <?php
 
 require __DIR__ . '/connect.php';
@@ -15,9 +16,15 @@ $courseStmt->execute();
 $courses = $courseStmt->fetchAll();
 
 
-// GET ALL RESOURCES WITH THEIR COURSE NAMES AND IMAGES
-$resourceStmt = $pdo->prepare(
-    'SELECT
+// GET SEARCH AND FILTER VALUES
+$search = trim($_GET['search'] ?? '');
+
+$selectedCourse = $_GET['course'] ?? '';
+
+
+// BUILD RESOURCE QUERY
+$sql = '
+    SELECT
         r.resources_id,
         r.title,
         r.description,
@@ -25,16 +32,52 @@ $resourceStmt = $pdo->prepare(
         r.resource_url,
         r.thumbnail_file,
         c.title AS CourseName
-     FROM wp_resources r
-     INNER JOIN wp_courses c
+    FROM wp_resources r
+    INNER JOIN wp_courses c
         ON r.course_id = c.course_id
-     ORDER BY r.resources_id DESC'
-);
+    WHERE 1 = 1
+';
 
-$resourceStmt->execute();
+$params = [];
+
+
+// SEARCH BY TITLE, DESCRIPTION OR RESOURCE TYPE
+if ($search !== '') {
+
+    $sql .= '
+        AND (
+            r.title LIKE :search
+            OR r.description LIKE :search
+            OR r.recource_type LIKE :search
+        )
+    ';
+
+    $params['search'] = '%' . $search . '%';
+}
+
+
+// FILTER BY COURSE
+if ($selectedCourse !== '') {
+
+    $sql .= ' AND r.course_id = :course';
+
+    $params['course'] = $selectedCourse;
+}
+
+
+// SORT RESOURCES
+$sql .= ' ORDER BY r.resources_id DESC';
+
+
+// EXECUTE QUERY
+$resourceStmt = $pdo->prepare($sql);
+
+$resourceStmt->execute($params);
+
 $resources = $resourceStmt->fetchAll();
 
 ?>
+
 
 
 <!DOCTYPE html>
@@ -219,6 +262,53 @@ $resources = $resourceStmt->fetchAll();
                 </p>
 
             </div>
+            
+<!-- SEARCH AND FILTER FORM -->
+<form method="GET" action="index.php">
+
+    <p>
+        <label for="search">Search Resources:</label>
+
+        <input
+            type="text"
+            id="search"
+            name="search"
+            placeholder="Search by title, description or type..."
+            value="<?= htmlspecialchars($search) ?>">
+    </p>
+
+    <p>
+        <label for="course">Filter by Course:</label>
+
+        <select id="course" name="course">
+
+            <option value="">All Courses</option>
+
+            <?php foreach ($courses as $course): ?>
+
+                <option
+                    value="<?= (int) $course['course_id'] ?>"
+                    <?= (string) $selectedCourse === (string) $course['course_id'] ? 'selected' : '' ?>>
+
+                    <?= htmlspecialchars($course['title']) ?>
+
+                </option>
+
+            <?php endforeach; ?>
+
+        </select>
+    </p>
+
+    <button type="submit" class="button">
+        Search and Filter
+    </button>
+
+    <a href="index.php" class="button">
+        Clear
+    </a>
+
+</form>
+
 
             <div class="resource-grid">
 
