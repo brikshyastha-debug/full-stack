@@ -250,7 +250,9 @@ $resources = $resourceStmt->fetchAll();
                             <a href="edit.php?id=<?= (int) $row['resources_id'] ?>">
                                 Edit
                             </a>
-                            
+                            <a href="delete.php?id=<?= (int) $row['resources_id'] ?>">
+                                Delete
+                            </a>
 
                             <?php if (!empty($row['resource_url'])): ?>
 
