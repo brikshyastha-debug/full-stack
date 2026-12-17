@@ -67,32 +67,119 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 
     // VALIDATE URL IF PROVIDED
-    if ($resourceUrl !== '' && !filter_var($resourceUrl, FILTER_VALIDATE_URL)) {
+    if (
+        $resourceUrl !== '' &&
+        !filter_var($resourceUrl, FILTER_VALIDATE_URL)
+    ) {
         $errors[] = 'Please enter a valid resource URL.';
     }
 
 
+    // IMAGE UPLOAD VALIDATION
+    $maxSize = 2 * 1024 * 1024; // 2 MB
+
+    $allowed = [
+        'image/jpeg' => 'jpg',
+        'image/png' => 'png',
+        'image/webp' => 'webp'
+    ];
+
+    $thumbnailFile = null;
+    $uploadedPath = null;
+    $mime = null;
+
+    $file = $_FILES['file'] ?? null;
+
+
+    // CHECK IF AN IMAGE WAS SELECTED
+    if ($file !== null && $file['error'] !== UPLOAD_ERR_NO_FILE) {
+
+        // CHECK UPLOAD ERROR
+        if ($file['error'] !== UPLOAD_ERR_OK) {
+
+            $errors[] = 'The upload failed. Please try again.';
+
+        }
+
+        // CHECK FILE SIZE
+        elseif ($file['size'] > $maxSize) {
+
+            $errors[] = 'File is too large. Maximum size is 2 MB.';
+
+        }
+
+        // CHECK ACTUAL FILE TYPE
+        else {
+
+            $finfo = new finfo(FILEINFO_MIME_TYPE);
+
+            $mime = $finfo->file($file['tmp_name']);
+
+            if (!isset($allowed[$mime])) {
+
+                $errors[] = 'Only JPG, PNG or WEBP images are allowed.';
+
+                $mime = null;
+            }
+        }
+    }
+
+
+    // SAVE IMAGE TO UPLOADS FOLDER
+    if (!$errors && $mime !== null) {
+
+        $thumbnailFile = bin2hex(random_bytes(16)) . '.' . $allowed[$mime];
+
+        $uploadedPath = __DIR__ . '/uploads/' . $thumbnailFile;
+
+        if (!move_uploaded_file($file['tmp_name'], $uploadedPath)) {
+
+            $errors[] = 'The image could not be saved.';
+
+            $thumbnailFile = null;
+            $uploadedPath = null;
+        }
+    }
+
+
     // INSERT INTO DATABASE IF THERE ARE NO ERRORS
-    if (empty($errors)) {
+    if (!$errors) {
 
-        $stmt = $pdo->prepare(
-            'INSERT INTO wp_resources
-            (title, description, recource_type, resource_url, course_id)
-            VALUES
-            (:title, :description, :type, :url, :course)'
-        );
+        try {
 
-        $stmt->execute([
-            'title' => $title,
-            'description' => $description,
-            'type' => $resourceType,
-            'url' => $resourceUrl !== '' ? $resourceUrl : null,
-            'course' => $courseId
-        ]);
+            $stmt = $pdo->prepare(
+                'INSERT INTO wp_resources
+                (title, description, recource_type, resource_url, course_id, thumbnail_file)
+                VALUES
+                (:title, :description, :type, :url, :course, :thumbnail)'
+            );
 
-        // RETURN TO HOMEPAGE AFTER SUCCESS
-        header('Location: index.php');
-        exit;
+            $stmt->execute([
+                'title' => $title,
+                'description' => $description,
+                'type' => $resourceType,
+                'url' => $resourceUrl !== '' ? $resourceUrl : null,
+                'course' => $courseId,
+                'thumbnail' => $thumbnailFile
+            ]);
+
+
+            // RETURN TO HOMEPAGE AFTER SUCCESS
+            header('Location: index.php');
+            exit;
+
+        } catch (PDOException $e) {
+
+            // REMOVE UPLOADED IMAGE IF DATABASE INSERT FAILS
+            if ($uploadedPath !== null && is_file($uploadedPath)) {
+
+                unlink($uploadedPath);
+            }
+
+            error_log($e->getMessage());
+
+            $errors[] = 'The resource could not be saved. Please try again.';
+        }
     }
 }
 
@@ -164,7 +251,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 
             <!-- RESOURCE FORM -->
-            <form method="POST" action="add.php">
+            <form method="POST" enctype="multipart/form-data">
 
                 <p>
 
@@ -242,6 +329,22 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                         <?php endforeach; ?>
 
                     </select>
+
+                </p>
+
+
+                <!-- IMAGE UPLOAD FIELD -->
+                <p>
+
+                    <label for="file">
+                        Upload Resource Image (JPG, PNG or WEBP, maximum 2 MB):
+                    </label>
+
+                    <input
+                        type="file"
+                        id="file"
+                        name="file"
+                        accept="image/jpeg,image/png,image/webp">
 
                 </p>
 
